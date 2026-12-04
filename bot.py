@@ -1,4 +1,5 @@
 import asyncio
+import os
 import random
 import re
 from aiogram import Bot, Dispatcher, F
@@ -6,38 +7,24 @@ from aiogram.types import Message
 from aiogram.filters import Command
 from aiogram.enums import ChatType
 
-BOT_TOKEN = "ТВОЙ_ТОКЕН_ЗДЕСЬ"
+# ---------- Токен из переменных окружения ----------
+BOT_TOKEN = os.getenv("BOT_TOKEN")
+if not BOT_TOKEN:
+    raise ValueError("Не задан BOT_TOKEN в переменных окружения Railway!")
 
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
 
-# ---------- Ключевые слова и реакции ----------
-
-# Приветствия
+# ---------- Ключевые слова ----------
 GREETINGS = ["привет", "здарова", "здравствуй", "хай", "hello", "ку", "добрый день", "доброе утро", "добрый вечер"]
-
-# Вопросы
 QUESTION_WORDS = ["как", "что", "почему", "зачем", "когда", "где", "кто", "сколько", "?"]
-
-# Просьбы
 REQUEST_WORDS = ["помоги", "помочь", "подскажи", "сделай", "дай", "можно", "нужно", "надо"]
-
-# Оскорбления / агрессия
 AGGRO_WORDS = ["дурак", "идиот", "тупой", "лох", "дебил", "козёл", "козел", "мудак", "придурок", "ненавижу"]
-
-# Любовь / милости
 LOVE_WORDS = ["люблю", "скучаю", "ты классный", "ты лучший", "обнимаю", "целую", "спасибо", "благодарю"]
-
-# Смех
 LAUGH_WORDS = ["ахах", "хаха", "лол", "ржу", "смешно", "ха-ха", "ахаха"]
-
-# Согласие
 AGREE_WORDS = ["да", "ок", "окей", "хорошо", "ладно", "согласен", "давай"]
+DISAGREE_WORDS = ["нет", "нельзя", "не хочу", "отказ"]
 
-# Отказ
-DISAGREE_WORDS = ["нет", "не", "нельзя", "не хочу", "отказ"]
-
-# Мат в самом сообщении
 MAT_PATTERN = re.compile(r"(бля|хуй|пизд|еба|ебал|сук[аи]|нах|нахуй|долбо|мудак|залуп|пидор|гандон)", re.IGNORECASE)
 
 
@@ -140,7 +127,7 @@ def generate_response(message_text: str) -> str:
             "иди нахуй, не спорь",
         ])
 
-    # Очень длинное сообщение (простыня)
+    # Очень длинное сообщение
     if len(text) > 300:
         return random.choice([
             "многа букаф, иди нахуй",
@@ -148,27 +135,27 @@ def generate_response(message_text: str) -> str:
             "иди нахуй, я это читать не буду",
         ])
 
-    # Очень короткое сообщение
+    # Очень короткое
     if len(text) <= 2:
         return random.choice([
             "иди нахуй, че мычишь",
             "иди нахуй, нормально напиши",
         ])
 
-    # Всё остальное
+    # Всё остальное — с отсылкой к тексту
+    short = text[:30] + ("..." if len(text) > 30 else "")
     return random.choice([
-        "иди нахуй",
-        "иди нахуй, понял?",
+        f"«{short}» — иди нахуй",
+        f"иди нахуй со своим «{short}»",
+        f"мне похуй на «{short}», иди нахуй",
+        f"«{short}»? иди нахуй",
         "просто иди нахуй",
         "иди нахуй, мне похуй что ты пишешь",
-        "иди нахуй, я занят",
         "иди нахуй и не возвращайся",
-        "иди нахуй, вот мой ответ",
     ])
 
 
 # ---------- Хендлеры ----------
-
 @dp.message(Command("start"))
 async def cmd_start(message: Message):
     await message.answer(
@@ -179,9 +166,7 @@ async def cmd_start(message: Message):
 
 @dp.message(Command("help"))
 async def cmd_help(message: Message):
-    await message.answer(
-        "Пиши мне в личку или упоминай в чате — получишь ответ по заслугам."
-    )
+    await message.answer("Пиши мне в личку или упоминай в чате — получишь ответ по заслугам.")
 
 
 @dp.message(F.chat.type.in_({ChatType.GROUP, ChatType.SUPERGROUP}))
@@ -193,7 +178,6 @@ async def group_handler(message: Message):
         and message.reply_to_message.from_user.id == bot_info.id
     )
     if mentioned or replied_to_bot:
-        # Убираем упоминание из текста перед анализом
         clean_text = (message.text or "").replace(f"@{bot_info.username}", "").strip()
         await asyncio.sleep(random.uniform(0.3, 1.0))
         await message.reply(generate_response(clean_text))
