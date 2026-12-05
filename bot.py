@@ -2,22 +2,16 @@ import asyncio
 import os
 import random
 import re
-from dotenv import load_dotenv
 from aiogram import Bot, Dispatcher, F
 from aiogram.types import Message
 from aiogram.filters import Command
 from aiogram.enums import ChatType
 
-# Загружаем переменные из файла .env (если он есть)
-load_dotenv()
-
-# Пытаемся взять токен из переменных Railway
+# Берем токен из переменных Railway
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 
-# Если токен не найден - пишем ошибку и выходим
 if not BOT_TOKEN:
-    print("КРИТИЧЕСКАЯ ОШИБКА: Переменная BOT_TOKEN не найдена!")
-    print("Проверь вкладку Variables в Railway или файл .env")
+    print("КРИТИЧЕСКАЯ ОШИБКА: Переменная BOT_TOKEN не найдена в Railway!")
     exit(1)
 
 print("Токен успешно загружен! Запускаю бота...")
