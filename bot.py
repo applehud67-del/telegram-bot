@@ -1,5 +1,7 @@
 import os
+import asyncio
 import logging
+import tempfile
 from telegram import Update
 from telegram.ext import Application, CommandHandler, MessageHandler, filters, ContextTypes
 from lua_checker import LuaChecker
@@ -15,14 +17,13 @@ checker = LuaChecker()
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "🤖 *Lua Roblox Syntax Checker*\n\n"
-        "Отправь мне файл `.lua` или `.txt` и я проверю синтаксис!\n\n"
+        "Отправь `.lua` или `.txt` файл — получишь отчёт файлом!\n\n"
         "Что проверяю:\n"
         "✅ Скобки `()` `{}` `[]`\n"
-        "✅ Блоки `if/then/end`, `do/end`, `function/end`\n"
+        "✅ Блоки `if/then/end`, `function/end`, `while/do/end`\n"
         "✅ Строки и комментарии\n"
-        "✅ Roblox API команды\n"
-        "✅ Операторы и выражения\n\n"
-        "Также можешь прислать код прямо в чат!",
+        "✅ Roblox API (устаревшие вызовы)\n"
+        "✅ Операторы и выражения",
         parse_mode='Markdown'
     )
 
@@ -30,9 +31,8 @@ async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "📖 *Помощь*\n\n"
         "• Отправь `.lua` или `.txt` файл\n"
-        "• Или просто напиши Lua код в чат\n"
-        "• Бот найдёт все синтаксические ошибки\n\n"
-        "Команды:\n"
+        "• Или напиши Lua код прямо в чат\n"
+        "• Получишь отчёт `.txt` файлом\n\n"
         "/start — начало\n"
         "/help — помощь",
         parse_mode='Markdown'
@@ -52,7 +52,9 @@ async def handle_file(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("❌ Файл слишком большой (макс. 500KB)")
         return
 
-    await update.message.reply_text("🔍 Анализирую файл...")
+    msg = await update.message.reply_text("⏳ Жду пока файл загрузится полностью...")
+    await asyncio.sleep(5)
+    await msg.edit_text("🔍 Анализирую...")
 
     file = await doc.get_file()
     content = await file.download_as_bytearray()
@@ -63,68 +65,79 @@ async def handle_file(update: Update, context: ContextTypes.DEFAULT_TYPE):
         try:
             code = content.decode('latin-1')
         except Exception:
-            await update.message.reply_text("❌ Не удалось прочитать файл (проблема с кодировкой)")
+            await msg.edit_text("❌ Не удалось прочитать файл (проблема с кодировкой)")
             return
 
     result = checker.check(code, filename)
-    await send_result(update, result, filename)
+    await msg.delete()
+    await send_result_as_file(update, result, filename)
 
 async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     text = update.message.text
-    if text.startswith('/'):
+    if text.startswith('/') or len(text) < 3:
         return
 
-    if len(text) < 3:
-        return
+    msg = await update.message.reply_text("⏳ Жду пока сообщение дойдёт полностью...")
+    await asyncio.sleep(5)
+    await msg.edit_text("🔍 Анализирую...")
 
-    await update.message.reply_text("🔍 Анализирую код...")
     result = checker.check(text, "input.lua")
-    await send_result(update, result, "код")
+    await msg.delete()
+    await send_result_as_file(update, result, "input.lua")
 
-async def send_result(update: Update, result: dict, name: str):
+async def send_result_as_file(update: Update, result: dict, name: str):
     errors = result['errors']
     warnings = result['warnings']
     info = result['info']
 
-    lines = [f"📋 *Результат проверки: {name}*\n"]
+    lines = []
+    lines.append(f"=== ОТЧЁТ ПРОВЕРКИ: {name} ===\n")
 
     if not errors and not warnings:
-        lines.append("✅ *Синтаксических ошибок не найдено!*\n")
+        lines.append("✅ Синтаксических ошибок не найдено!\n")
     else:
         if errors:
-            lines.append(f"❌ *Ошибки ({len(errors)}):*")
-            for e in errors[:20]:
-                lines.append(f"  • Строка {e['line']}: {e['message']}")
-            if len(errors) > 20:
-                lines.append(f"  _...и ещё {len(errors)-20} ошибок_")
+            lines.append(f"❌ ОШИБКИ ({len(errors)}):")
+            for e in errors:
+                lines.append(f"  Строка {e['line']:>4}: {e['message']}")
             lines.append("")
 
         if warnings:
-            lines.append(f"⚠️ *Предупреждения ({len(warnings)}):*")
-            for w in warnings[:10]:
-                lines.append(f"  • Строка {w['line']}: {w['message']}")
-            if len(warnings) > 10:
-                lines.append(f"  _...и ещё {len(warnings)-10} предупреждений_")
+            lines.append(f"⚠️  ПРЕДУПРЕЖДЕНИЯ ({len(warnings)}):")
+            for w in warnings:
+                lines.append(f"  Строка {w['line']:>4}: {w['message']}")
             lines.append("")
 
-    if info:
-        lines.append("📊 *Статистика:*")
-        for k, v in info.items():
-            lines.append(f"  • {k}: {v}")
+    lines.append("📊 СТАТИСТИКА:")
+    for k, v in info.items():
+        lines.append(f"  {k}: {v}")
 
-    text = "\n".join(lines)
-    if len(text) > 4096:
-        text = text[:4000] + "\n\n_...сообщение обрезано_"
+    report = "\n".join(lines)
 
-    await update.message.reply_text(text, parse_mode='Markdown')
+    # Отправляем как txt файл
+    with tempfile.NamedTemporaryFile(mode='w', suffix='.txt', delete=False, encoding='utf-8') as f:
+        f.write(report)
+        tmp_path = f.name
+
+    status = "✅ Ошибок нет" if not errors else f"❌ Найдено ошибок: {len(errors)}"
+    if warnings:
+        status += f" | ⚠️ Предупреждений: {len(warnings)}"
+
+    with open(tmp_path, 'rb') as f:
+        await update.message.reply_document(
+            document=f,
+            filename=f"report_{name.replace('.lua','').replace('.txt','')}.txt",
+            caption=status
+        )
+
+    os.unlink(tmp_path)
 
 def main():
     token = os.environ.get('BOT_TOKEN')
     if not token:
-        raise ValueError("BOT_TOKEN не задан в переменных окружения!")
+        raise ValueError("BOT_TOKEN не задан!")
 
     app = Application.builder().token(token).build()
-
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("help", help_cmd))
     app.add_handler(MessageHandler(filters.Document.ALL, handle_file))
